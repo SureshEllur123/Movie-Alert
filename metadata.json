@@ -1,6 +1,6 @@
 {
   "name": "Cinema Alert",
-  "description": "Never miss the show. Never miss the seat. Live movie show release and seat availability monitoring for BookMyShow and District.",
+  "description": "Movie show release and seat availability monitoring for BookMyShow and District, with native Android background checks and local notifications.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

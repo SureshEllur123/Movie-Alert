@@ -1,4 +1,4 @@
-import { DiscoveredShow, SeatSnapshot, SeatStatus } from '../../types/index.ts';
+import type { DiscoveredShow, SeatSnapshot, SeatStatus } from '../../types/index.ts';
 
 /**
  * Creates a stable, normalized identifier for a show across monitoring runs.

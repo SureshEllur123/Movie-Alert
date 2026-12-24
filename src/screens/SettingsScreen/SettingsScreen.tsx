@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { db, UserSettings } from '../../services/database/storage.ts';
 import { notificationService } from '../../services/notifications/notificationService.ts';
+import { monitoringEngine } from '../../services/monitoring/monitoringEngine.ts';
+import { isAndroidApp, nativeBridge } from '../../services/native/nativeBridge.ts';
 
 interface SettingsScreenProps {
   onRefreshData: () => void;
@@ -28,13 +30,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
   const [copiedExport, setCopiedExport] = useState(false);
   const [importText, setImportText] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
-  const [showAndroidCodeModal, setShowAndroidCodeModal] = useState(false);
-  const [activeCodeTab, setActiveCodeTab] = useState<'worker' | 'foreground' | 'manifest' | 'db'>('worker');
+  const [permissionGranted, setPermissionGranted] = useState(() => notificationService.hasPermission());
 
   const updateSettings = (updated: Partial<UserSettings>) => {
     const next = { ...settings, ...updated };
     setSettings(next);
-    db.saveSettings(next);
+    db.saveSettings(next); // syncs to native Android + reschedules WorkManager
+    monitoringEngine.restart(); // web interval picks up changes immediately
     onRefreshData();
   };
 
@@ -45,9 +47,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
 
   const handleRequestNotificationPermission = async () => {
     const granted = await notificationService.requestPermission();
-    if (granted) {
-      updateSettings({ systemNotificationsEnabled: true });
-    }
+    setPermissionGranted(granted || notificationService.hasPermission());
+    if (granted) updateSettings({ systemNotificationsEnabled: true });
+  };
+
+  const handleTestNotification = async () => {
+    const ok = await notificationService.sendTestNotification();
+    setPermissionGranted(notificationService.hasPermission());
+    if (!ok) alert('Notification permission is not granted. Tap Request Permission, or enable notifications for Cinema Alert in Android Settings.');
   };
 
   const handleExportData = () => {
@@ -70,7 +77,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
   };
 
   const handleResetData = () => {
-    if (confirm('Are you sure you want to restore default sample trackers and reset history?')) {
+    if (confirm('Delete all trackers, shows, notifications and logs? This cannot be undone.')) {
       db.resetAllData();
       setSettings(db.getSettings());
       onRefreshData();
@@ -139,12 +146,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
                     : 'bg-[#1C232E] text-[#929BAA] border-[#252D38]'
                 }`}
               >
-                {mins === 0 ? 'Foreground' : `${mins} Minutes`}
+                {mins === 0 ? 'Continuous' : `${mins} Minutes`}
               </button>
             ))}
           </div>
           <p className="text-[11px] text-[#626D7D] leading-relaxed">
-            WorkManager adheres to Android battery guidelines. 15 minutes is the minimum allowed periodic background interval by Google.
+            Android WorkManager minimum periodic interval is 15 minutes and checks may be delayed by Doze/OEM battery savers. Continuous mode runs a foreground service (~1 min checks, persistent notification) with a 15-minute WorkManager safety net.
           </p>
         </div>
       </section>
@@ -190,10 +197,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
           <div className="flex items-center justify-between pt-2 border-t border-[#252D38]/60">
             <div>
               <span className="text-xs font-bold text-[#F4F6FA] block">
-                Android Notification HUD Simulator
+                In-App Alert Banner
               </span>
               <span className="text-[11px] text-[#929BAA]">
-                Displays realistic heads-up notifications directly in the app.
+                Shows a banner inside the app when a foreground check finds a change. Background alerts use real Android notifications.
               </span>
             </div>
             <button
@@ -217,18 +224,37 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
           <div className="flex items-center justify-between pt-2 border-t border-[#252D38]/60">
             <div>
               <span className="text-xs font-bold text-[#F4F6FA] block">
-                System Web Notifications
+                System Notifications
               </span>
               <span className="text-[11px] text-[#929BAA]">
-                Deliver desktop or Android OS lock-screen notifications.
+                Local Android notifications from background checks (not push/FCM), or browser notifications on web.
               </span>
             </div>
-            <button
-              onClick={handleRequestNotificationPermission}
-              className="px-3 py-1 rounded-lg bg-[#1C232E] hover:bg-[#252D38] border border-[#252D38] text-xs font-medium text-[#F4F6FA]"
-            >
-              Request Permission
-            </button>
+            <div className="flex items-center gap-2">
+              <span className={`text-[11px] font-mono ${permissionGranted ? 'text-[#64D99B]' : 'text-[#F5BE69]'}`}>
+                {permissionGranted ? 'Granted' : 'Not granted'}
+              </span>
+              <button
+                onClick={handleRequestNotificationPermission}
+                className="px-3 py-1 rounded-lg bg-[#1C232E] hover:bg-[#252D38] border border-[#252D38] text-xs font-medium text-[#F4F6FA]"
+              >
+                Request Permission
+              </button>
+              <button
+                onClick={handleTestNotification}
+                className="px-3 py-1 rounded-lg bg-[#B7F36B] hover:bg-[#a6e655] text-xs font-bold text-[#090B0F]"
+              >
+                Test Notification
+              </button>
+              {isAndroidApp() && (
+                <button
+                  onClick={() => nativeBridge()?.openNotificationSettings()}
+                  className="px-3 py-1 rounded-lg bg-[#1C232E] hover:bg-[#252D38] border border-[#252D38] text-xs font-medium text-[#F4F6FA]"
+                >
+                  Android Settings
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>
@@ -240,7 +266,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
           <span>Android Background Optimization Guide</span>
         </div>
         <p className="text-xs text-[#929BAA] leading-relaxed">
-          Aggressive OEM battery managers (Samsung OneUI, Xiaomi MIUI/HyperOS, OnePlus OxygenOS) may suspend background workers during Doze mode. To guarantee instantaneous show alerts:
+          Aggressive OEM battery managers (Samsung OneUI, Xiaomi MIUI/HyperOS, OnePlus OxygenOS) may suspend background workers during Doze mode. Alerts can still be delayed by the OS; to reduce delays:
         </p>
 
         <div className="space-y-2 text-xs font-mono bg-[#10141B] p-3 rounded-xl border border-[#252D38] text-[#929BAA]">
@@ -259,34 +285,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
         </div>
       </section>
 
-      {/* 4. Native Android Project & APK Deliverable */}
-      <section className="p-4 rounded-2xl bg-[#151A22] border border-[#B7F36B]/40 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-[#B7F36B]/10 flex items-center justify-center text-[#B7F36B]">
-              <Smartphone className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-xs font-bold text-[#F4F6FA]">
-                Native Android Source & APK Instructions
-              </h3>
-              <p className="text-[11px] text-[#929BAA]">
-                WorkManager, Foreground Service, Room SQLite & Gradle files
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => setShowAndroidCodeModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#B7F36B] hover:bg-[#a6e655] text-[#090B0F] font-bold text-xs active:scale-95 transition-all shadow-sm shadow-[#B7F36B]/20"
-          >
-            <Code className="w-3.5 h-3.5" />
-            <span>View Native Code</span>
-          </button>
-        </div>
-      </section>
-
-      {/* 5. Data Management (Export / Import / Reset) */}
+      {/* 4. Data Management (Export / Import / Reset) */}
       <section className="p-4 rounded-2xl bg-[#151A22] border border-[#252D38] space-y-3">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#B7F36B] font-mono">
           Local Storage & Backup
@@ -314,7 +313,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
             className="p-3 rounded-xl bg-[#1C232E] hover:bg-[#F07878]/20 border border-[#252D38] text-xs font-medium text-[#F07878] flex items-center justify-center gap-2 active:scale-95 transition-all"
           >
             <RotateCcw className="w-4 h-4" />
-            <span>Reset Sample Data</span>
+            <span>Reset All Data</span>
           </button>
         </div>
       </section>
@@ -323,12 +322,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
       <section className="p-4 rounded-2xl bg-[#151A22] border border-[#252D38] space-y-2 text-xs text-[#929BAA] leading-relaxed">
         <div className="flex items-center gap-2 text-xs font-bold text-[#F4F6FA]">
           <Shield className="w-4 h-4 text-[#64D99B]" />
-          <span>Zero Budget • 100% Privacy • ₹0 Operating Cost</span>
+          <span>On-device data • No accounts</span>
         </div>
         <p>
-          Cinema Alert operates with ₹0 budget, zero paid APIs, zero cloud database costs, and zero subscriptions.
-          All configurations, movie filters, and seat history are stored strictly on-device in local storage.
-          No accounts or logins are required.
+          Trackers, shows and history are stored on-device (WebView storage + Android Room).
+          BookMyShow and District have no official public API, so checks read their public pages;
+          a direct booking URL per tracker is the most reliable setup, and provider errors are
+          shown in Activity instead of inventing shows.
         </p>
       </section>
 
@@ -365,140 +365,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onRefreshData })
         </div>
       )}
 
-      {/* Android Native Source Code Modal */}
-      {showAndroidCodeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
-          <div className="bg-[#10141B] border border-[#252D38] rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="p-4 border-b border-[#252D38] flex items-center justify-between bg-[#151A22]">
-              <div className="flex items-center gap-2">
-                <Smartphone className="w-4 h-4 text-[#B7F36B]" />
-                <h3 className="text-sm font-bold text-[#F4F6FA]">
-                  Native Android Source & Build Specification
-                </h3>
-              </div>
-              <button
-                onClick={() => setShowAndroidCodeModal(false)}
-                className="text-[#929BAA] hover:text-[#F4F6FA] text-xs"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Code Tabs */}
-            <div className="flex items-center gap-2 px-4 py-2 bg-[#151A22] border-b border-[#252D38] overflow-x-auto text-xs font-mono">
-              <button
-                onClick={() => setActiveCodeTab('worker')}
-                className={`px-3 py-1.5 rounded-lg border transition-all ${
-                  activeCodeTab === 'worker'
-                    ? 'bg-[#B7F36B] text-[#090B0F] border-[#B7F36B] font-bold'
-                    : 'bg-[#10141B] text-[#929BAA] border-[#252D38]'
-                }`}
-              >
-                CinemaAlertWorker.kt
-              </button>
-              <button
-                onClick={() => setActiveCodeTab('foreground')}
-                className={`px-3 py-1.5 rounded-lg border transition-all ${
-                  activeCodeTab === 'foreground'
-                    ? 'bg-[#B7F36B] text-[#090B0F] border-[#B7F36B] font-bold'
-                    : 'bg-[#10141B] text-[#929BAA] border-[#252D38]'
-                }`}
-              >
-                ForegroundService.kt
-              </button>
-              <button
-                onClick={() => setActiveCodeTab('manifest')}
-                className={`px-3 py-1.5 rounded-lg border transition-all ${
-                  activeCodeTab === 'manifest'
-                    ? 'bg-[#B7F36B] text-[#090B0F] border-[#B7F36B] font-bold'
-                    : 'bg-[#10141B] text-[#929BAA] border-[#252D38]'
-                }`}
-              >
-                AndroidManifest.xml
-              </button>
-              <button
-                onClick={() => setActiveCodeTab('db')}
-                className={`px-3 py-1.5 rounded-lg border transition-all ${
-                  activeCodeTab === 'db'
-                    ? 'bg-[#B7F36B] text-[#090B0F] border-[#B7F36B] font-bold'
-                    : 'bg-[#10141B] text-[#929BAA] border-[#252D38]'
-                }`}
-              >
-                AppDatabase.kt
-              </button>
-            </div>
-
-            {/* Code View */}
-            <div className="p-4 overflow-y-auto flex-1 font-mono text-xs bg-[#090B0F] text-[#929BAA] space-y-4 leading-relaxed">
-              {activeCodeTab === 'worker' && (
-                <div>
-                  <p className="text-[#64D99B] mb-2">// Path: /android/app/src/main/java/com/cinemaalert/app/background/CinemaAlertWorker.kt</p>
-                  <pre className="text-[#F4F6FA] text-[11px] whitespace-pre-wrap">{`class CinemaAlertWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val db = AppDatabase.getInstance(context)
-        val activeTrackers = db.trackerDao().getActiveTrackers()
-        
-        for (tracker in activeTrackers) {
-            // Check BookMyShow & District providers
-            // Detect new show releases & seat reopenings
-        }
-        Result.success()
-    }
-}`}</pre>
-                </div>
-              )}
-
-              {activeCodeTab === 'foreground' && (
-                <div>
-                  <p className="text-[#64D99B] mb-2">// Path: /android/app/src/main/java/com/cinemaalert/app/background/MonitoringForegroundService.kt</p>
-                  <pre className="text-[#F4F6FA] text-[11px] whitespace-pre-wrap">{`class MonitoringForegroundService : Service() {
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(9001, createOngoingNotification("Cinema Radar Active", "Monitoring BookMyShow & District..."))
-        startContinuousCheckLoop() // 45s loop
-        return START_STICKY
-    }
-}`}</pre>
-                </div>
-              )}
-
-              {activeCodeTab === 'manifest' && (
-                <div>
-                  <p className="text-[#64D99B] mb-2">// Path: /android/app/src/main/AndroidManifest.xml</p>
-                  <pre className="text-[#F4F6FA] text-[11px] whitespace-pre-wrap">{`<uses-permission android:name="android.permission.INTERNET" />
-<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />`}</pre>
-                </div>
-              )}
-
-              {activeCodeTab === 'db' && (
-                <div>
-                  <p className="text-[#64D99B] mb-2">// Path: /android/app/src/main/java/com/cinemaalert/app/data/AppDatabase.kt</p>
-                  <pre className="text-[#F4F6FA] text-[11px] whitespace-pre-wrap">{`@Database(entities = [TrackerEntity::class, ShowEntity::class], version = 1)
-abstract class AppDatabase : RoomDatabase() {
-    abstract fun trackerDao(): TrackerDao
-}`}</pre>
-                </div>
-              )}
-
-              <div className="p-3 rounded-xl bg-[#151A22] border border-[#252D38] text-[11px] space-y-1">
-                <span className="text-[#B7F36B] font-bold block">Build Commands for Android Studio / CLI:</span>
-                <code>cd android &amp;&amp; ./gradlew assembleRelease</code>
-                <p className="text-[#626D7D]">Output APK: app/build/outputs/apk/release/app-release-unsigned.apk</p>
-              </div>
-            </div>
-
-            <div className="p-4 border-t border-[#252D38] bg-[#151A22] flex justify-end">
-              <button
-                onClick={() => setShowAndroidCodeModal(false)}
-                className="px-4 py-2 rounded-xl bg-[#B7F36B] text-[#090B0F] font-bold text-xs"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

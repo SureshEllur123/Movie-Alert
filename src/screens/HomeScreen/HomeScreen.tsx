@@ -19,6 +19,7 @@ import {
 import { Tracker, AppStats, DiscoveredShow } from '../../types/index.ts';
 import { db } from '../../services/database/storage.ts';
 import { monitoringEngine } from '../../services/monitoring/monitoringEngine.ts';
+import { notificationService } from '../../services/notifications/notificationService.ts';
 
 interface HomeScreenProps {
   stats: AppStats;
@@ -37,7 +38,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onRefreshData,
   onSwitchToActivity,
 }) => {
-  const [isSimulating, setIsSimulating] = useState(false);
+  const [isChecking, setIsChecking] = useState(false);
 
   const activeTrackers = trackers.filter((t) => t.isActive);
 
@@ -58,23 +59,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     onRefreshData();
   };
 
-  const handleSimulateGlobalShow = () => {
-    if (trackers.length === 0) return;
-    setIsSimulating(true);
-    monitoringEngine.simulateShowRelease(trackers[0].id);
+  const handleCheckAllNow = async () => {
+    setIsChecking(true);
+    await monitoringEngine.runCycle();
     onRefreshData();
-    setTimeout(() => setIsSimulating(false), 500);
+    setTimeout(() => setIsChecking(false), 500);
   };
 
-  const handleSimulateGlobalSeats = () => {
-    if (trackers.length === 0) return;
-    setIsSimulating(true);
-    const shows = db.getShows();
-    if (shows.length > 0) {
-      monitoringEngine.simulateSeatRelease(shows[0].id);
-    }
-    onRefreshData();
-    setTimeout(() => setIsSimulating(false), 500);
+  const handleTestNotification = async () => {
+    const ok = await notificationService.sendTestNotification();
+    if (!ok) alert('Notification permission is not granted yet. Enable it in Settings.');
   };
 
   // Helper for relative time
@@ -204,7 +198,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </section>
 
-      {/* 3. Real-Time Radar Verification & Simulation Bar */}
+      {/* 3. Manual check + notification test */}
       <section className="p-3.5 rounded-2xl bg-gradient-to-r from-[#151A22] to-[#1C232E] border border-[#B7F36B]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-[#B7F36B]/10 border border-[#B7F36B]/30 flex items-center justify-center shrink-0">
@@ -212,28 +206,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
           <div>
             <h4 className="text-xs font-bold text-[#F4F6FA]">
-              Verify Live Change Detection
+              Background monitoring
             </h4>
             <p className="text-[11px] text-[#929BAA]">
-              Test real-time Android notifications for show releases and reopening seats.
+              Android checks run in the background (WorkManager, min 15 min) and post local notifications. First check stores a silent baseline.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={handleSimulateGlobalShow}
-            disabled={isSimulating || trackers.length === 0}
+            onClick={handleTestNotification}
             className="px-3 py-1.5 rounded-lg bg-[#151A22] hover:bg-[#1C232E] border border-[#252D38] hover:border-[#B7F36B]/40 text-xs font-medium text-[#F4F6FA] active:scale-95 transition-all disabled:opacity-40"
           >
-            + Simulate Show
+            Test notification
           </button>
           <button
-            onClick={handleSimulateGlobalSeats}
-            disabled={isSimulating || trackers.length === 0}
+            onClick={handleCheckAllNow}
+            disabled={isChecking || trackers.length === 0}
             className="px-3 py-1.5 rounded-lg bg-[#B7F36B] hover:bg-[#a6e655] text-xs font-bold text-[#090B0F] active:scale-95 transition-all shadow-sm shadow-[#B7F36B]/20 disabled:opacity-40"
           >
-            + Simulate Seat Open
+            Check now
           </button>
         </div>
       </section>

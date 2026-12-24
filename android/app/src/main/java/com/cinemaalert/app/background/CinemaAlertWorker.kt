@@ -3,86 +3,60 @@ package com.cinemaalert.app.background
 import android.content.Context
 import android.util.Log
 import androidx.work.*
-import com.cinemaalert.app.data.AppDatabase
-import com.cinemaalert.app.notifications.NotificationHelper
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.cinemaalert.app.monitoring.NativeMonitoringEngine
 import java.util.concurrent.TimeUnit
 
 /**
- * CinemaAlertWorker: Periodic Background Worker using Android Jetpack WorkManager.
- *
- * Runs automatically when app is minimized, screen is locked, or phone is idle.
- * Enforces NetworkType.CONNECTED so no checks run without active internet.
+ * Periodic background checks via WorkManager. Android enforces a 15-minute
+ * minimum interval; the actual fetch/diff/notify work lives in
+ * [NativeMonitoringEngine], shared with the foreground service.
  */
 class CinemaAlertWorker(
-    private val context: Context,
+    context: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(context, workerParams) {
 
     companion object {
         const val TAG = "CinemaAlertWorker"
         const val UNIQUE_WORK_NAME = "cinema_alert_periodic_work"
+        const val UNIQUE_ONETIME_NAME = "cinema_alert_onetime_work"
+        const val KEY_TRACKER_ID = "tracker_id"
 
-        /**
-         * Schedules periodic background monitoring according to user frequency preference.
-         * Enforces Android's minimum WorkManager interval of 15 minutes.
-         */
         fun schedule(context: Context, intervalMinutes: Long = 15) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
-                .setRequiresBatteryNotLow(false)
                 .build()
-
             val periodicRequest = PeriodicWorkRequestBuilder<CinemaAlertWorker>(
                 intervalMinutes.coerceAtLeast(15), TimeUnit.MINUTES,
-                5, TimeUnit.MINUTES // 5-minute flex window
+                5, TimeUnit.MINUTES
             )
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .addTag(TAG)
                 .build()
-
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,
                 ExistingPeriodicWorkPolicy.UPDATE,
                 periodicRequest
             )
-            Log.d(TAG, "Scheduled periodic background radar every $intervalMinutes minutes.")
+            Log.d(TAG, "Scheduled periodic checks every ${intervalMinutes.coerceAtLeast(15)} minutes")
         }
 
         fun cancel(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
-            Log.d(TAG, "Cancelled periodic background monitoring.")
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_ONETIME_NAME)
+            Log.d(TAG, "Cancelled background monitoring")
         }
     }
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        Log.d(TAG, "Executing background cinema radar check...")
-        val db = AppDatabase.getInstance(context)
-        val trackerDao = db.trackerDao()
-
-        val activeTrackers = trackerDao.getActiveTrackers()
-        if (activeTrackers.isEmpty()) {
-            Log.d(TAG, "No active cinema trackers configured. Skipping cycle.")
-            return@withContext Result.success()
-        }
-
-        val notificationHelper = NotificationHelper(context)
-
-        for (tracker in activeTrackers) {
-            try {
-                // Query booking providers for BookMyShow and District
-                // Compare new shows and seat availability snapshots
-                Log.d(TAG, "Checking shows for: ${tracker.movieName} in ${tracker.city}")
-
-                // Update lastChecked timestamp
-                trackerDao.updateLastChecked(tracker.id, System.currentTimeMillis())
-            } catch (e: Exception) {
-                Log.e(TAG, "Error checking tracker ${tracker.id}: ${e.message}", e)
-            }
-        }
-
-        Result.success()
+    override suspend fun doWork(): Result {
+        val trackerId = inputData.getString(KEY_TRACKER_ID)
+        Log.d(TAG, "Running cinema check (tracker=${trackerId ?: "all"})")
+        val outcome = NativeMonitoringEngine(applicationContext).runCycle(trackerId)
+        Log.d(
+            TAG,
+            "Checked ${outcome.trackersChecked} trackers, sent ${outcome.notificationsSent} notifications"
+        )
+        return if (outcome.retryableFailure && runAttemptCount < 3) Result.retry() else Result.success()
     }
 }

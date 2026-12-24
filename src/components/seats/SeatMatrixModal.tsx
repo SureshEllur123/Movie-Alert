@@ -3,7 +3,6 @@ import { X, Sparkles, ExternalLink, RefreshCw } from 'lucide-react';
 import { DiscoveredShow, SeatSnapshot } from '../../types/index.ts';
 import { db } from '../../services/database/storage.ts';
 import { getProvider } from '../../services/providers/index.ts';
-import { monitoringEngine } from '../../services/monitoring/monitoringEngine.ts';
 
 interface SeatMatrixModalProps {
   show: DiscoveredShow;
@@ -35,14 +34,6 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({ show, onClose 
     loadSeats();
   }, [show.id]);
 
-  const handleSimulateOpening = () => {
-    monitoringEngine.simulateSeatRelease(show.id);
-    // Reload seats to reflect the newly bookable seats
-    setTimeout(() => {
-      const updated = db.getSeatSnapshots(show.id);
-      if (updated) setSeats([...updated]);
-    }, 200);
-  };
 
   // Group seats by row
   const rowsMap = new Map<string, SeatSnapshot[]>();
@@ -111,7 +102,15 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({ show, onClose 
           {isLoading ? (
             <div className="py-12 flex flex-col items-center justify-center text-[#929BAA]">
               <RefreshCw className="w-6 h-6 animate-spin text-[#B7F36B] mb-2" />
-              <p className="text-xs">Fetching real-time seat matrix...</p>
+              <p className="text-xs">Reading seat data from provider page...</p>
+            </div>
+          ) : seats.length === 0 ? (
+            <div className="py-10 text-center text-[#929BAA]">
+              <p className="text-sm font-semibold text-[#F4F6FA]">Seat map not available</p>
+              <p className="text-xs text-[#626D7D] mt-1 max-w-sm mx-auto">
+                This provider page did not expose structured seat data, so no seat map is shown
+                rather than inventing one. Open the booking page to see live seats.
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto pb-2">
@@ -188,25 +187,11 @@ export const SeatMatrixModal: React.FC<SeatMatrixModalProps> = ({ show, onClose 
             </div>
           )}
 
-          {/* Live Simulation Banner: Test Seat Release */}
-          <div className="p-3.5 rounded-xl bg-[#151A22] border border-[#B7F36B]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#B7F36B]">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Test Live Seat Change Detection</span>
-              </div>
-              <p className="text-[11px] text-[#929BAA] mt-0.5">
-                Simulates previously held/blocked seats (E4, E5, E6) opening up right now.
-              </p>
-            </div>
-            <button
-              onClick={handleSimulateOpening}
-              className="flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1C232E] hover:bg-[#252D38] border border-[#B7F36B]/40 text-[#B7F36B] text-xs font-semibold active:scale-95 transition-all whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Simulate Opening</span>
-            </button>
-          </div>
+          <p className="text-[11px] text-[#626D7D]">
+            Seat alerts fire when a later background check sees previously unavailable seats
+            become available. If the provider hides seat data, show-level availability changes
+            are used instead.
+          </p>
         </div>
 
         {/* Footer */}
