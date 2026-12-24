@@ -1,5 +1,6 @@
 import { NotificationEvent } from '../../types/index.ts';
 import { db } from '../database/storage.ts';
+import { nativeBridge } from '../native/nativeBridge.ts';
 
 type NotificationListener = (event: NotificationEvent) => void;
 
@@ -75,12 +76,40 @@ class NotificationService {
    * Requests native notification permissions from the browser/OS.
    */
   async requestPermission(): Promise<boolean> {
+    const bridge = nativeBridge();
+    if (bridge) {
+      // Android runtime permission (POST_NOTIFICATIONS); result arrives via
+      // the cinema-alert-permission event / hasPermission() re-check.
+      return bridge.requestNotificationPermission() || bridge.hasNotificationPermission();
+    }
     if (typeof window === 'undefined' || !('Notification' in window)) {
       return false;
     }
     try {
       const permission = await Notification.requestPermission();
       return permission === 'granted';
+    } catch {
+      return false;
+    }
+  }
+
+  hasPermission(): boolean {
+    const bridge = nativeBridge();
+    if (bridge) return bridge.hasNotificationPermission();
+    return typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted';
+  }
+
+  /** Sends a real system test notification (Android local notification or browser). */
+  async sendTestNotification(): Promise<boolean> {
+    const bridge = nativeBridge();
+    if (bridge) return bridge.sendTestNotification();
+    const granted = await this.requestPermission();
+    if (!granted) return false;
+    try {
+      new Notification('Cinema Alert test', {
+        body: 'Notifications are working. You will be alerted here when a tracked show changes.',
+      });
+      return true;
     } catch {
       return false;
     }
@@ -103,8 +132,12 @@ class NotificationService {
     this.playAlertSound();
     this.triggerHaptic();
 
-    // 3. Native Web Notification
-    if (settings.systemNotificationsEnabled && typeof window !== 'undefined' && 'Notification' in window) {
+    // 3. System notification: Android local notification in the app,
+    // browser Notification on the web. (Not FCM/push.)
+    const bridge = nativeBridge();
+    if (settings.systemNotificationsEnabled && bridge) {
+      bridge.notify(event.title, event.message, event.bookingUrl ?? '');
+    } else if (settings.systemNotificationsEnabled && typeof window !== 'undefined' && 'Notification' in window) {
       if (Notification.permission === 'granted') {
         try {
           const n = new Notification(event.title, {
@@ -124,7 +157,7 @@ class NotificationService {
       }
     }
 
-    // 4. In-App Subscribers (Android HUD simulator & screen updates)
+    // 4. In-app subscribers (banner + screen updates)
     this.listeners.forEach((listener) => {
       try {
         listener(event);

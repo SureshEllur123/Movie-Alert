@@ -6,7 +6,7 @@ import {
   detectSeatAvailabilityChanges,
   isSeatTransitionToBookable,
 } from './changeDetection.ts';
-import { DiscoveredShow, SeatSnapshot } from '../../types/index.ts';
+import type { DiscoveredShow, SeatSnapshot } from '../../types/index.ts';
 
 test('getShowKey produces consistent normalized keys', () => {
   const k1 = getShowKey({

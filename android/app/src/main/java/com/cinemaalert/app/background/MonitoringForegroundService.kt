@@ -5,42 +5,55 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.cinemaalert.app.MainActivity
-import com.cinemaalert.app.R
+import com.cinemaalert.app.monitoring.NativeMonitoringEngine
+import com.cinemaalert.app.monitoring.NativeSettings
 import com.cinemaalert.app.notifications.NotificationHelper
 import kotlinx.coroutines.*
 
 /**
- * MonitoringForegroundService:
- * Used when the user selects "Continuous Foreground Monitoring" mode.
- * Displays an ongoing notification and runs frequent radar checks (every 60s)
- * while keeping the CPU awake for critical advance bookings.
+ * Continuous monitoring mode: an ongoing notification plus a real check
+ * every ~60 seconds through the shared [NativeMonitoringEngine].
+ * WorkManager remains scheduled as a safety net if this service is killed.
  */
 class MonitoringForegroundService : Service() {
 
-    private val serviceScope = CoroutineScope(Dispatchers.IO + Job())
-    private var isRunning = false
+    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    @Volatile private var isRunning = false
 
     companion object {
         const val NOTIFICATION_ID = 9001
         const val ACTION_START = "ACTION_START_FOREGROUND_MONITORING"
         const val ACTION_STOP = "ACTION_STOP_FOREGROUND_MONITORING"
+        private const val CHECK_INTERVAL_MS = 60_000L
 
         fun start(context: Context) {
             val intent = Intent(context, MonitoringForegroundService::class.java).apply {
                 action = ACTION_START
             }
-            context.startForegroundService(intent)
+            try {
+                context.startForegroundService(intent)
+            } catch (e: Exception) {
+                // Foreground-service start restrictions (background start on
+                // Android 12+). WorkManager safety net still covers checks.
+                Log.w("ForegroundService", "Could not start foreground service: ${e.message}")
+            }
         }
 
         fun stop(context: Context) {
             val intent = Intent(context, MonitoringForegroundService::class.java).apply {
                 action = ACTION_STOP
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (e: Exception) {
+                Log.w("ForegroundService", "Could not stop foreground service: ${e.message}")
+            }
         }
     }
 
@@ -49,8 +62,12 @@ class MonitoringForegroundService : Service() {
             stopForegroundMonitoring()
             return START_NOT_STICKY
         }
-
-        startForeground(NOTIFICATION_ID, createOngoingNotification("Cinema Radar Active", "Monitoring BookMyShow & District for new shows and seats..."))
+        val notification = createOngoingNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
         startContinuousCheckLoop()
         return START_STICKY
     }
@@ -58,19 +75,28 @@ class MonitoringForegroundService : Service() {
     private fun startContinuousCheckLoop() {
         if (isRunning) return
         isRunning = true
-
         serviceScope.launch {
+            val engine = NativeMonitoringEngine(applicationContext)
             while (isActive && isRunning) {
                 try {
-                    Log.d("ForegroundService", "Running active cinema availability cycle...")
-                    // Execute checks
-                    delay(45_000) // 45 seconds polling loop in foreground mode
+                    val settings = NativeSettings.load(applicationContext)
+                    if (!settings.globalMonitoringEnabled || settings.defaultIntervalMinutes != 0) {
+                        Log.d("ForegroundService", "Continuous mode no longer selected; stopping")
+                        withContext(Dispatchers.Main) { stopForegroundMonitoring() }
+                        break
+                    }
+                    val outcome = engine.runCycle()
+                    Log.d(
+                        "ForegroundService",
+                        "Cycle done: ${outcome.trackersChecked} trackers, " +
+                            "${outcome.notificationsSent} notifications"
+                    )
                 } catch (e: CancellationException) {
                     break
                 } catch (e: Exception) {
-                    Log.e("ForegroundService", "Cycle error: ${e.message}")
-                    delay(30_000)
+                    Log.e("ForegroundService", "Cycle error: ${e.message}", e)
                 }
+                delay(CHECK_INTERVAL_MS)
             }
         }
     }
@@ -82,16 +108,16 @@ class MonitoringForegroundService : Service() {
         stopSelf()
     }
 
-    private fun createOngoingNotification(title: String, content: String): Notification {
+    private fun createOngoingNotification(): Notification {
+        NotificationHelper(applicationContext) // ensure channels exist
         val launchIntent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
             this, 0, launchIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-
         return NotificationCompat.Builder(this, NotificationHelper.CHANNEL_SYSTEM)
-            .setContentTitle(title)
-            .setContentText(content)
+            .setContentTitle("Cinema Radar Active")
+            .setContentText("Checking BookMyShow & District about every minute. Tap to open.")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setOngoing(true)
             .setContentIntent(pendingIntent)
@@ -102,7 +128,8 @@ class MonitoringForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        stopForegroundMonitoring()
+        isRunning = false
+        serviceScope.cancel()
         super.onDestroy()
     }
 }

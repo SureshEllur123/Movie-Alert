@@ -51,62 +51,8 @@ export const AVAILABLE_FORMATS = [
   'Laser 4K',
 ];
 
-export const KNOWN_MOVIES: MovieSearchResult[] = [
-  {
-    id: 'mov_ramayana',
-    title: 'Ramayana (Part 1)',
-    languages: ['Telugu', 'Hindi', 'Tamil', 'Kannada', 'Malayalam'],
-    formats: ['IMAX 3D', 'Dolby Cinema', '3D', '2D'],
-    posterUrl: 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=600&auto=format&fit=crop&q=80',
-    releaseDate: '2026-11-14',
-    isUpcoming: true,
-  },
-  {
-    id: 'mov_kalki',
-    title: 'Kalki 2898 AD: The Return',
-    languages: ['Telugu', 'Hindi', 'Tamil', 'Malayalam'],
-    formats: ['IMAX 2D', 'Dolby Cinema', '3D', '2D'],
-    posterUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600&auto=format&fit=crop&q=80',
-    releaseDate: '2026-11-15',
-    isUpcoming: true,
-  },
-  {
-    id: 'mov_pushpa2',
-    title: 'Pushpa 2: The Rule',
-    languages: ['Telugu', 'Hindi', 'Tamil', 'Kannada', 'Malayalam'],
-    formats: ['2D', '4DX', 'Laser 4K'],
-    posterUrl: 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=600&auto=format&fit=crop&q=80',
-    releaseDate: '2026-11-13',
-    isUpcoming: false,
-  },
-  {
-    id: 'mov_avatar3',
-    title: 'Avatar: Fire and Ash',
-    languages: ['English', 'Hindi', 'Telugu', 'Tamil'],
-    formats: ['IMAX 3D', 'Dolby Cinema', '3D', '4DX'],
-    posterUrl: 'https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?w=600&auto=format&fit=crop&q=80',
-    releaseDate: '2026-12-19',
-    isUpcoming: true,
-  },
-  {
-    id: 'mov_dune3',
-    title: 'Dune: Messiah',
-    languages: ['English', 'Hindi'],
-    formats: ['IMAX 2D', 'Dolby Cinema', '2D'],
-    posterUrl: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=600&auto=format&fit=crop&q=80',
-    releaseDate: '2026-11-28',
-    isUpcoming: true,
-  },
-  {
-    id: 'mov_kantara2',
-    title: 'Kantara: Chapter 1',
-    languages: ['Kannada', 'Telugu', 'Hindi', 'Tamil', 'Malayalam'],
-    formats: ['2D', 'Dolby Cinema', 'Laser 4K'],
-    posterUrl: 'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=600&auto=format&fit=crop&q=80',
-    releaseDate: '2026-11-20',
-    isUpcoming: true,
-  },
-];
+// No bundled movie catalog: titles come from the user or live pages, never invented.
+export const KNOWN_MOVIES: MovieSearchResult[] = [];
 
 export const KNOWN_THEATRES: Record<string, TheatreSearchResult[]> = {
   Hyderabad: [

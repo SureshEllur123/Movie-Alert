@@ -9,7 +9,7 @@ import {
   matchesDates,
   matchesTrackerFilters,
 } from './filterMatcher.ts';
-import { DiscoveredShow } from '../../types/index.ts';
+import type { DiscoveredShow } from '../../types/index.ts';
 
 test('isTimeInRange handles normal daytime hours', () => {
   assert.equal(isTimeInRange('11:30', '10:00', '13:00'), true);

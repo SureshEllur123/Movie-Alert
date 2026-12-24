@@ -1,4 +1,4 @@
-import { DiscoveredShow, TimeFilter, BookingPlatform } from '../../types/index.ts';
+import type { DiscoveredShow, TimeFilter, BookingPlatform } from '../../types/index.ts';
 
 /**
  * Checks whether a 24-hour time string ("HH:mm") falls within a given start and end range.

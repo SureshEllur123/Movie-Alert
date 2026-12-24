@@ -3,15 +3,15 @@
 **Tagline:** Never miss the show. Never miss the seat.
 
 ## Overview
-Cinema Alert is a zero-budget, 100% offline-first Android application designed to monitor movie show releases and newly opened seats on **BookMyShow** and **District**.
+Cinema Alert monitors movie show releases and newly opened seats on **BookMyShow** and **District**. See the root README for how background alerts work and for data-source limitations.
 
 ### Architecture
-- **UI Engine:** React Native / High-performance Android WebView bridge.
+- **UI:** Vite/React web UI in an Android WebView, synced to native via a JavaScript bridge (`window.CinemaAlertNative`).
 - **Background Engine:** Android Jetpack `WorkManager` for battery-efficient periodic checks (15m, 30m, 60m).
 - **Foreground Service:** `MonitoringForegroundService` (`FOREGROUND_SERVICE_DATA_SYNC`) with ongoing notification for continuous high-frequency checks.
-- **Local Database:** Android Room (SQLite) storing all trackers, show snapshots, and seat diffs on-device. Zero cloud costs, ₹0 budget.
-- **Notifications:** Android `NotificationManager` with distinct channels for `New Show Releases` and `Seat Availability Alerts`.
-- **Boot Receiver:** Reschedules monitoring tasks automatically on phone reboot.
+- **Local Database:** Android Room (SQLite, schema v2 with non-destructive 1→2 migration) storing trackers, show/seat/page snapshots, notification dedupe and logs on-device.
+- **Notifications:** Local Android notifications (not FCM/push) via `NotificationManager`, with channels for new shows, seat availability, and background status. `POST_NOTIFICATIONS` is requested at runtime on Android 13+.
+- **Boot Receiver:** Restores monitoring after reboot/app update only when enabled with an active tracker.
 
 ---
 
@@ -52,7 +52,7 @@ chmod +x gradlew
 
 ---
 
-## Disabling Android Battery Optimization (Recommended for Guaranteed Alerts)
+## Disabling Android Battery Optimization (Recommended for Timely Alerts)
 To ensure Android does not defer background workers during Doze mode:
 1. Go to **Phone Settings** > **Apps** > **Cinema Alert**.
 2. Tap **Battery** or **App battery usage**.

@@ -39,8 +39,9 @@ export const TrackerDetailsModal: React.FC<TrackerDetailsModalProps> = ({
     loadShows();
   }, [tracker.id]);
 
-  const handleSimulateNewShow = () => {
-    monitoringEngine.simulateShowRelease(tracker.id);
+  const handleCheckNow = async () => {
+    await monitoringEngine.runCycle(tracker.id);
+    db.mergeNativeSnapshot();
     loadShows();
     onTrackerUpdated();
   };
@@ -93,7 +94,7 @@ export const TrackerDetailsModal: React.FC<TrackerDetailsModalProps> = ({
                   {tracker.isActive ? 'ACTIVE RADAR' : 'PAUSED'}
                 </span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1C232E] text-[#929BAA] border border-[#252D38]">
-                  Every {tracker.monitoringIntervalMinutes === 0 ? '45s (Foreground)' : `${tracker.monitoringIntervalMinutes}m`}
+                  Every {tracker.monitoringIntervalMinutes === 0 ? 'Continuous' : `${tracker.monitoringIntervalMinutes}m`}
                 </span>
               </div>
 
@@ -125,7 +126,7 @@ export const TrackerDetailsModal: React.FC<TrackerDetailsModalProps> = ({
             </button>
           </div>
 
-          {/* Quick Filter Bar & Simulation Button */}
+          {/* Quick filter bar & manual check */}
           <div className="mt-4 pt-3 border-t border-[#252D38]/60 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5 text-xs">
               <span className="text-[#626D7D] mr-1">Platform:</span>
@@ -154,13 +155,13 @@ export const TrackerDetailsModal: React.FC<TrackerDetailsModalProps> = ({
               ))}
             </div>
 
-            {/* Simulation trigger */}
+            {/* Manual check */}
             <button
-              onClick={handleSimulateNewShow}
+              onClick={handleCheckNow}
               className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#151A22] hover:bg-[#1C232E] border border-[#B7F36B]/40 text-[#B7F36B] text-xs font-semibold active:scale-95 transition-all ml-auto"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Simulate Show Release</span>
+              <span>Check now</span>
             </button>
           </div>
         </div>
@@ -172,13 +173,13 @@ export const TrackerDetailsModal: React.FC<TrackerDetailsModalProps> = ({
               <Ticket className="w-10 h-10 mx-auto text-[#626D7D] mb-3" />
               <h4 className="text-sm font-semibold text-[#F4F6FA]">No matching shows discovered yet</h4>
               <p className="text-xs text-[#626D7D] mt-1 max-w-sm mx-auto">
-                Cinema Alert is monitoring BookMyShow and District in the background. As soon as shows are released, they will appear here.
+                No structured shows have been read yet. Background checks run on Android (min 15 min); a direct booking URL in the tracker makes detection much more reliable. Provider errors appear in Activity logs.
               </p>
               <button
-                onClick={handleSimulateNewShow}
+                onClick={handleCheckNow}
                 className="mt-4 px-4 py-2 rounded-xl bg-[#151A22] border border-[#B7F36B]/40 text-[#B7F36B] text-xs font-bold"
               >
-                Simulate Show Release Now
+                Check now
               </button>
             </div>
           ) : (

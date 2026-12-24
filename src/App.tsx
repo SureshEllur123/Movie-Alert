@@ -35,11 +35,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // Initial load
+    // Sync trackers/settings to native Android (Room + WorkManager) and
+    // merge results from background checks that ran while app was closed.
+    db.syncNative();
+    db.mergeNativeSnapshot();
     reloadData();
 
-    // Start background radar loop
+    // Web: foreground interval. Android: native background engine owns it.
     monitoringEngine.start();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        db.mergeNativeSnapshot();
+        reloadData();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     // Subscribe to monitoring engine updates
     const unsubscribeMonitoring = monitoringEngine.subscribe(() => {
@@ -48,6 +59,7 @@ export default function App() {
     });
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
       unsubscribeMonitoring();
       monitoringEngine.stop();
     };
@@ -64,7 +76,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#090B0F] text-[#F4F6FA] flex flex-col font-sans selection:bg-[#B7F36B] selection:text-[#090B0F]">
-      {/* Android Notification Floating HUD Simulator */}
+      {/* In-app alert banner (system notifications are native/browser) */}
       <AndroidNotificationHud />
 
       {/* Main Top Header */}

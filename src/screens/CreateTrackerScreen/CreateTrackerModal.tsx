@@ -14,7 +14,6 @@ import {
   AlertCircle,
   Sparkles,
   Link,
-  Loader2,
 } from 'lucide-react';
 import {
   Tracker,
@@ -24,7 +23,6 @@ import {
   MovieSearchResult,
 } from '../../types/index.ts';
 import {
-  KNOWN_MOVIES,
   KNOWN_THEATRES,
   POPULAR_CITIES,
   THEATRE_CHAINS,
@@ -52,8 +50,6 @@ export const CreateTrackerModal: React.FC<CreateTrackerModalProps> = ({
   } | null>(null);
 
   // Live Web Search State
-  const [liveMovies, setLiveMovies] = useState<MovieSearchResult[]>([]);
-  const [isSearchingLive, setIsSearchingLive] = useState(false);
   const [directUrl, setDirectUrl] = useState('');
 
   // Dates
@@ -96,52 +92,7 @@ export const CreateTrackerModal: React.FC<CreateTrackerModalProps> = ({
 
   const cityToUse = customCity.trim() || selectedCity;
 
-  // Debounced live dynamic movie search across web / BMS / District
-  useEffect(() => {
-    const q = movieSearch.trim();
-    if (!q || q.length < 2) {
-      setLiveMovies([]);
-      return;
-    }
-
-    const timer = setTimeout(async () => {
-      setIsSearchingLive(true);
-      try {
-        const res = await fetch('/api/movies/live-search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: q, city: cityToUse }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.movies && data.movies.length > 0) {
-            setLiveMovies(data.movies);
-          }
-        }
-      } catch {
-        // Fallback
-      } finally {
-        setIsSearchingLive(false);
-      }
-    }, 350);
-
-    return () => clearTimeout(timer);
-  }, [movieSearch, cityToUse]);
-
-  // Combine live web results with local known blockbusters
-  const localFiltered = KNOWN_MOVIES.filter((m) =>
-    m.title.toLowerCase().includes(movieSearch.toLowerCase())
-  );
-  const titlesSeen = new Set<string>();
-  const combinedMovies: MovieSearchResult[] = [];
-
-  [...liveMovies, ...localFiltered].forEach((m) => {
-    const key = m.title.toLowerCase().trim();
-    if (!titlesSeen.has(key)) {
-      titlesSeen.add(key);
-      combinedMovies.push(m);
-    }
-  });
+  // Movie title is user-entered; there is no official BookMyShow/District search API.
   const availableTheatres = KNOWN_THEATRES[cityToUse] || KNOWN_THEATRES['Hyderabad'] || [];
   const filteredTheatres = availableTheatres.filter((t) =>
     t.name.toLowerCase().includes(theatreQuery.toLowerCase())
@@ -194,14 +145,17 @@ export const CreateTrackerModal: React.FC<CreateTrackerModalProps> = ({
   const handleSubmit = () => {
     const movieName = selectedMovie ? selectedMovie.title : movieSearch.trim();
     if (!movieName) return;
+    const trimmedUrl = directUrl.trim();
+    if (trimmedUrl && !/^https:\/\/([^/]+\.)?(bookmyshow\.com|district\.in)\//i.test(trimmedUrl)) {
+      alert('Direct link must be a bookmyshow.com or district.in URL.');
+      return;
+    }
 
     const newTracker: Tracker = {
       id: `tracker_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       movieName,
       movieIdentifier: movieName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      posterUrl:
-        selectedMovie?.posterUrl ||
-        'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=600&auto=format&fit=crop&q=80',
+      posterUrl: selectedMovie?.posterUrl || undefined,
       directUrl: directUrl.trim() || undefined,
       selectedDates,
       timeFilter: {
@@ -219,7 +173,7 @@ export const CreateTrackerModal: React.FC<CreateTrackerModalProps> = ({
       isActive: true,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-      lastCheckedAt: Date.now(),
+      lastCheckedAt: undefined,
       discoveredShowsCount: 0,
       newSeatsAlertsCount: 0,
     };
@@ -283,59 +237,10 @@ export const CreateTrackerModal: React.FC<CreateTrackerModalProps> = ({
                         setSelectedMovie(null);
                       }
                     }}
-                    placeholder="Search movie or enter custom name (e.g. Ramayana, Kalki)..."
+                    placeholder="Enter the exact movie name as listed on BookMyShow/District"
                     className="w-full bg-[#151A22] border border-[#252D38] focus:border-[#B7F36B] rounded-xl pl-9 pr-8 py-2.5 text-sm text-[#F4F6FA] placeholder-[#626D7D] focus:outline-none transition-all"
                   />
-                  {isSearchingLive && (
-                    <Loader2 className="w-4 h-4 absolute right-3 top-3 text-[#B7F36B] animate-spin" />
-                  )}
                 </div>
-
-                {/* Autocomplete / Suggested list */}
-                {combinedMovies.length > 0 && !selectedMovie && (
-                  <div className="mt-2.5 space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                    <div className="flex items-center justify-between text-[11px] font-mono text-[#626D7D] mb-1">
-                      <span>{isSearchingLive ? 'Searching live cinema radar...' : 'Live Matching Movies:'}</span>
-                      <span className="text-[10px] text-[#B7F36B]">Live Dynamic</span>
-                    </div>
-                    {combinedMovies.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedMovie({
-                            title: m.title,
-                            posterUrl: m.posterUrl,
-                            isUpcoming: m.isUpcoming,
-                          });
-                          setMovieSearch(m.title);
-                        }}
-                        className="w-full p-2 rounded-xl bg-[#151A22] hover:bg-[#1C232E] border border-[#252D38] flex items-center gap-3 text-left transition-all group"
-                      >
-                        <img
-                          src={m.posterUrl}
-                          alt={m.title}
-                          className="w-8 h-11 object-cover rounded-md shrink-0 bg-[#090B0F]"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2">
-                            <h4 className="text-xs font-bold text-[#F4F6FA] truncate group-hover:text-[#B7F36B]">
-                              {m.title}
-                            </h4>
-                            {m.isUpcoming && (
-                              <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#B7F36B]/20 text-[#B7F36B]">
-                                UPCOMING
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[10px] text-[#929BAA] truncate">
-                            {m.languages?.join(', ')} • {m.formats?.join(', ')}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
 
                 {/* Selected Movie Preview */}
                 {selectedMovie && (
@@ -368,7 +273,7 @@ export const CreateTrackerModal: React.FC<CreateTrackerModalProps> = ({
                 <div className="mt-3 pt-3 border-t border-[#252D38]/60">
                   <label className="text-xs font-semibold text-[#929BAA] flex items-center gap-1.5 mb-1.5">
                     <Link className="w-3.5 h-3.5 text-[#B7F36B]" />
-                    <span>Direct BookMyShow or District Link (Optional)</span>
+                    <span>Direct BookMyShow or District Link (strongly recommended)</span>
                   </label>
                   <input
                     type="url"
@@ -378,7 +283,7 @@ export const CreateTrackerModal: React.FC<CreateTrackerModalProps> = ({
                     className="w-full bg-[#151A22] border border-[#252D38] focus:border-[#B7F36B] rounded-xl px-3 py-2 text-xs text-[#F4F6FA] placeholder-[#626D7D] focus:outline-none font-mono"
                   />
                   <p className="text-[10px] text-[#626D7D] mt-1">
-                    Have a specific show page or event link? Cinema Alert will monitor this exact live URL directly.
+                    Neither platform offers a public API, so a direct movie/theatre booking link is the most reliable way to monitor. Without it, checks use public search pages and may be blocked.
                   </p>
                 </div>
               </div>
